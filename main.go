@@ -17,6 +17,12 @@ import (
 	"time"
 )
 
+var (
+	version = "dev"
+	commit  = "none"
+	date    = "unknown"
+)
+
 type config struct {
 	Host         string
 	Password     string
@@ -166,7 +172,10 @@ func newHandler(cache *statsCache) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"status":"ok"}`))
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"status":  "ok",
+			"version": version,
+		})
 	})
 	mux.HandleFunc("GET /stats", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
@@ -219,7 +228,7 @@ func main() {
 	go cache.startPolling(ctx)
 
 	go func() {
-		log.Printf("deco-stats listening on :%s (host=%s, poll_interval=%s, cache_ttl=%s)", cfg.Port, cfg.Host, cfg.PollInterval, cfg.CacheTTL)
+		log.Printf("deco-stats %s listening on :%s (host=%s, poll_interval=%s, cache_ttl=%s)", version, cfg.Port, cfg.Host, cfg.PollInterval, cfg.CacheTTL)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("server error: %v", err)
 		}
