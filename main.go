@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -17,10 +18,10 @@ import (
 )
 
 type config struct {
-	Host     string
-	Password string
-	Port     string
-	CacheTTL time.Duration
+	Host         string
+	Password     string
+	Port         string
+	PollInterval time.Duration
 }
 
 // loadDotEnv reads KEY=VALUE pairs from path without overriding existing env vars.
@@ -58,10 +59,10 @@ func loadDotEnv(path string) error {
 
 func loadConfig(getenv func(string) string) (config, error) {
 	cfg := config{
-		Host:     strings.TrimSpace(getenv("DECO_HOST")),
-		Password: getenv("DECO_PASSWORD"),
-		Port:     strings.TrimSpace(getenv("PORT")),
-		CacheTTL: 30 * time.Second,
+		Host:         strings.TrimSpace(getenv("DECO_HOST")),
+		Password:     getenv("DECO_PASSWORD"),
+		Port:         strings.TrimSpace(getenv("PORT")),
+		PollInterval: 5 * time.Minute,
 	}
 	if cfg.Host == "" {
 		return cfg, fmt.Errorf("DECO_HOST is required")
@@ -72,12 +73,18 @@ func loadConfig(getenv func(string) string) (config, error) {
 	if cfg.Port == "" {
 		cfg.Port = "8080"
 	}
-	if rawTTL := strings.TrimSpace(getenv("CACHE_TTL")); rawTTL != "" {
+	if rawMins := strings.TrimSpace(getenv("POLL_INTERVAL_MINUTES")); rawMins != "" {
+		mins, err := strconv.Atoi(rawMins)
+		if err != nil || mins <= 0 {
+			return cfg, fmt.Errorf("invalid POLL_INTERVAL_MINUTES %q (must be a positive integer)", rawMins)
+		}
+		cfg.PollInterval = time.Duration(mins) * time.Minute
+	} else if rawTTL := strings.TrimSpace(getenv("CACHE_TTL")); rawTTL != "" {
 		d, err := time.ParseDuration(rawTTL)
-		if err != nil || d < 0 {
+		if err != nil || d <= 0 {
 			return cfg, fmt.Errorf("invalid CACHE_TTL %q", rawTTL)
 		}
-		cfg.CacheTTL = d
+		cfg.PollInterval = d
 	}
 	return cfg, nil
 }
@@ -96,6 +103,20 @@ type statsCache struct {
 	fetched time.Time
 }
 
+func (c *statsCache) refresh(ctx context.Context) (Stats, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	s, err := c.fetcher.FetchStats(ctx)
+	if err != nil {
+		return Stats{}, err
+	}
+	c.cached = s
+	c.hasData = true
+	c.fetched = time.Now()
+	return s, nil
+}
+
 func (c *statsCache) get(ctx context.Context) (Stats, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -111,6 +132,30 @@ func (c *statsCache) get(ctx context.Context) (Stats, error) {
 	c.hasData = true
 	c.fetched = time.Now()
 	return s, nil
+}
+
+// startPolling refreshes stats immediately and then on every interval tick until ctx is canceled.
+func (c *statsCache) startPolling(ctx context.Context) {
+	pollOnce := func() {
+		pollCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+		if _, err := c.refresh(pollCtx); err != nil {
+			log.Printf("background poll error: %v", err)
+		}
+	}
+
+	pollOnce()
+	ticker := time.NewTicker(c.ttl)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			pollOnce()
+		}
+	}
 }
 
 func newHandler(cache *statsCache) http.Handler {
@@ -150,7 +195,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("client init: %v", err)
 	}
-	cache := &statsCache{fetcher: client, ttl: cfg.CacheTTL}
+	cache := &statsCache{fetcher: client, ttl: cfg.PollInterval}
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
@@ -163,8 +208,10 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	go cache.startPolling(ctx)
+
 	go func() {
-		log.Printf("deco-stats listening on :%s (host=%s, cache_ttl=%s)", cfg.Port, cfg.Host, cfg.CacheTTL)
+		log.Printf("deco-stats listening on :%s (host=%s, poll_interval=%s)", cfg.Port, cfg.Host, cfg.PollInterval)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("server error: %v", err)
 		}

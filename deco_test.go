@@ -243,15 +243,60 @@ func TestLoadConfig(t *testing.T) {
 	if _, err := loadConfig(env(map[string]string{"DECO_HOST": "192.168.1.1"})); err == nil {
 		t.Fatal("expected error when DECO_PASSWORD is missing")
 	}
+	if _, err := loadConfig(env(map[string]string{"DECO_HOST": "192.168.1.1", "DECO_PASSWORD": "pw", "POLL_INTERVAL_MINUTES": "0"})); err == nil {
+		t.Fatal("expected error for zero POLL_INTERVAL_MINUTES")
+	}
+	if _, err := loadConfig(env(map[string]string{"DECO_HOST": "192.168.1.1", "DECO_PASSWORD": "pw", "POLL_INTERVAL_MINUTES": "abc"})); err == nil {
+		t.Fatal("expected error for non-integer POLL_INTERVAL_MINUTES")
+	}
 	if _, err := loadConfig(env(map[string]string{"DECO_HOST": "192.168.1.1", "DECO_PASSWORD": "pw", "CACHE_TTL": "-5s"})); err == nil {
 		t.Fatal("expected error for negative CACHE_TTL")
 	}
 
 	cfg, err := loadConfig(env(map[string]string{"DECO_HOST": "192.168.1.1", "DECO_PASSWORD": "pw"}))
 	if err != nil {
-		t.Fatalf("loadConfig: %v", err)
+		t.Fatalf("loadConfig defaults: %v", err)
 	}
-	if cfg.Port != "8080" || cfg.CacheTTL != 30*time.Second {
+	if cfg.Port != "8080" || cfg.PollInterval != 5*time.Minute {
 		t.Fatalf("unexpected defaults: %+v", cfg)
+	}
+
+	cfgMins, err := loadConfig(env(map[string]string{"DECO_HOST": "192.168.1.1", "DECO_PASSWORD": "pw", "POLL_INTERVAL_MINUTES": "10"}))
+	if err != nil {
+		t.Fatalf("loadConfig POLL_INTERVAL_MINUTES: %v", err)
+	}
+	if cfgMins.PollInterval != 10*time.Minute {
+		t.Fatalf("got poll interval %s, want 10m", cfgMins.PollInterval)
+	}
+
+	cfgLegacy, err := loadConfig(env(map[string]string{"DECO_HOST": "192.168.1.1", "DECO_PASSWORD": "pw", "CACHE_TTL": "45s"}))
+	if err != nil {
+		t.Fatalf("loadConfig CACHE_TTL fallback: %v", err)
+	}
+	if cfgLegacy.PollInterval != 45*time.Second {
+		t.Fatalf("got poll interval %s, want 45s", cfgLegacy.PollInterval)
+	}
+}
+
+func TestStartPolling(t *testing.T) {
+	ff := &fakeFetcher{}
+	cache := &statsCache{fetcher: ff, ttl: 20 * time.Millisecond}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		cache.startPolling(ctx)
+	}()
+
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for ff.calls.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	<-done
+
+	if got := ff.calls.Load(); got < 2 {
+		t.Fatalf("expected at least 2 background polls, got %d", got)
 	}
 }

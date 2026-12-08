@@ -11,7 +11,8 @@ Set these environment variables in a `.env` file or in your container environmen
 | `DECO_HOST` | Yes | — | Local IP address or hostname of the Deco router (for example, `192.168.1.124`). |
 | `DECO_PASSWORD` | Yes | — | Local web admin password for the Deco router. |
 | `PORT` | No | `8080` | HTTP port that the service listens on. |
-| `CACHE_TTL` | No | `30s` | Duration to cache router responses between polls. |
+| `POLL_INTERVAL_MINUTES` | No | `5` | Interval in minutes between Deco router polls (for example, `5` or `10`). |
+| `CACHE_TTL` | No | — | Optional Go duration fallback (for example, `30s`, `5m`) used when `POLL_INTERVAL_MINUTES` is not set. |
 
 ## Docker Compose
 
@@ -29,7 +30,7 @@ cp .env.example .env
 DECO_HOST=192.168.1.124
 DECO_PASSWORD=replace-with-your-admin-password
 PORT=8080
-CACHE_TTL=30s
+POLL_INTERVAL_MINUTES=5
 ```
 
 ### 2. Authenticate to GHCR (private repository)
@@ -90,7 +91,7 @@ Add this entry to your Homepage `services.yaml` file. Homepage `customapi` widge
         widget:
           type: customapi
           url: http://deco-stats:8080/stats
-          refreshInterval: 30000
+          refreshInterval: 60000
           mappings:
             - field: clients_online
               label: Clients
@@ -110,7 +111,9 @@ Notes for `services.yaml`:
 
 - Use `http://deco-stats:8080/stats` when `deco-stats` and Homepage share a Docker network.
 - Use `http://<NAS_IP>:8080/stats` when Homepage runs on a different host or network.
-- Keep `refreshInterval` at `30000` (30 seconds) or higher so the widget matches `CACHE_TTL`.
+- `deco-stats` polls the Deco router in the background every `POLL_INTERVAL_MINUTES` (default `5` minutes) and serves cached stats immediately on `GET /stats`.
+- Set `POLL_INTERVAL_MINUTES=10` in `.env` if you want to poll every 10 minutes.
+- Set `refreshInterval` in Homepage (in milliseconds, for example `60000` for 1 minute) to control how often the dashboard refreshes from the local cache.
 
 ## Endpoints
 

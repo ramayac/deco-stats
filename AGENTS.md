@@ -20,14 +20,15 @@ Keep this repository simple:
 - **Always send `Content-Type: application/json`** on encrypted requests even though the POST body is form-encoded (`sign=<rsa_hex>&data=<url_encoded_base64>`). Sending `application/x-www-form-urlencoded` causes LuCI to return `error_code: 1 ("no such callback")`.
 - **Login payload:** `{"operation":"login","params":{"password":"<1024-bit-rsa-hex>"}}`.
 - **RSA sizes:** `form=keys` returns a 1024-bit RSA key for the password; `form=auth` returns a 512-bit RSA key for the signature (chunked at 53 bytes). Standard `crypto/rsa` rejects 512-bit keys, so `rsaEncryptPKCS1v15` implements PKCS#1 v1.5 directly with `math/big`.
-- **Rate limit / lockout safety:** Never loop or retry logins rapidly against a live Deco router. Keep `CACHE_TTL` enabled (default `30s`) and space API calls by at least `150ms`.
+- **Rate limit / lockout safety:** Never loop or retry logins rapidly against a live Deco router. Keep background polling (`POLL_INTERVAL_MINUTES`, default `5`) enabled and space API calls by at least `150ms`.
 
 ## Configuration (`.env` / Environment Variables)
 
 - `DECO_HOST` (required) — Router IP or hostname (for example `192.168.1.124`).
 - `DECO_PASSWORD` (required) — Local Deco web admin password. Never hardcode or log this value.
 - `PORT` (optional, default `8080`) — HTTP listen port.
-- `CACHE_TTL` (optional, default `30s`) — Cache duration between router polls.
+- `POLL_INTERVAL_MINUTES` (optional, default `5`) — Router polling interval in minutes (positive integer, for example `5` or `10`).
+- `CACHE_TTL` (optional) — Go duration fallback when `POLL_INTERVAL_MINUTES` is unset.
 
 ## Commands
 
