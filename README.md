@@ -2,6 +2,8 @@
 
 `deco-stats` is a small Go HTTP service. It reads local statistics from a TP-Link Deco BE-series router and serves a JSON `/stats` endpoint for the [Homepage](https://gethomepage.dev/) dashboard.
 
+![Deco Mesh widget in Homepage](docs/homepage-widget.png)
+
 ## Configuration
 
 Set these environment variables in a `.env` file or in your container environment:
@@ -58,7 +60,7 @@ services:
     read_only: true
     security_opt:
       - no-new-privileges:true
-    mem_limit: 32m
+    mem_limit: 16m
 ```
 
 If Homepage runs on the same Docker host, attach both containers to the same Docker network so Homepage can call `http://deco-stats:8080/stats` directly without exposing port `8080` to the LAN.

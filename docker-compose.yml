@@ -10,4 +10,4 @@ services:
     read_only: true
     security_opt:
       - no-new-privileges:true
-    mem_limit: 32m
+    mem_limit: 16m
