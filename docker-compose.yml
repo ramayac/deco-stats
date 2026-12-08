@@ -1,0 +1,13 @@
+services:
+  deco-stats:
+    image: ghcr.io/ramayac/deco-stats:latest
+    container_name: deco-stats
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "8080:8080"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 32m
