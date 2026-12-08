@@ -13,8 +13,8 @@ Set these environment variables in a `.env` file or in your container environmen
 | `DECO_HOST` | Yes | — | Local IP address or hostname of the Deco router (for example, `192.168.1.124`). |
 | `DECO_PASSWORD` | Yes | — | Local web admin password for the Deco router. |
 | `PORT` | No | `8080` | HTTP port that the service listens on. |
-| `POLL_INTERVAL_MINUTES` | No | `5` | Interval in minutes between Deco router polls (for example, `5` or `10`). |
-| `CACHE_TTL` | No | — | Optional Go duration fallback (for example, `30s`, `5m`) used when `POLL_INTERVAL_MINUTES` is not set. |
+| `POLL_INTERVAL_MINUTES` | No | `5` | Background polling interval in minutes (positive integer only, for example `5` or `10`). |
+| `CACHE_TTL_MINUTES` | No | `4` | Cache duration in minutes (positive integer only). Always enabled to prevent frequent router queries. |
 
 ## Docker Compose
 
@@ -33,6 +33,7 @@ DECO_HOST=192.168.1.124
 DECO_PASSWORD=replace-with-your-admin-password
 PORT=8080
 POLL_INTERVAL_MINUTES=5
+CACHE_TTL_MINUTES=4
 ```
 
 ### 2. Authenticate to GHCR (private repository)
@@ -113,9 +114,9 @@ Notes for `services.yaml`:
 
 - Use `http://deco-stats:8080/stats` when `deco-stats` and Homepage share a Docker network.
 - Use `http://<NAS_IP>:8080/stats` when Homepage runs on a different host or network.
-- `deco-stats` polls the Deco router in the background every `POLL_INTERVAL_MINUTES` (default `5` minutes) and serves cached stats immediately on `GET /stats`.
-- Set `POLL_INTERVAL_MINUTES=10` in `.env` if you want to poll every 10 minutes.
-- Set `refreshInterval` in Homepage (in milliseconds, for example `60000` for 1 minute) to control how often the dashboard refreshes from the local cache.
+- Caching is enabled by default (`CACHE_TTL_MINUTES=4`) and background polling runs every `POLL_INTERVAL_MINUTES=5`. Both options accept positive integer minutes only (no seconds).
+- Set `POLL_INTERVAL_MINUTES=10` and `CACHE_TTL_MINUTES=9` in `.env` if you want to poll every 10 minutes.
+- Set `refreshInterval` in Homepage (in milliseconds, for example `60000` for 1 minute) to control how often the dashboard reads from the local cache.
 
 ## Endpoints
 
