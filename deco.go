@@ -102,9 +102,9 @@ func generateDigitKeyIV() ([]byte, []byte, error) {
 	return k, iv, nil
 }
 
-func pkcs7Pad(data []byte, blockSize int) []byte {
-	pad := blockSize - len(data)%blockSize
-	return append(data, bytes.Repeat([]byte{byte(pad)}, pad)...)
+func pkcs7Pad(data []byte) []byte {
+	pad := aes.BlockSize - len(data)%aes.BlockSize
+	return append(data, bytes.Repeat([]byte{byte(pad & 0xff)}, pad)...)
 }
 
 func pkcs7Unpad(data []byte) ([]byte, error) {
@@ -128,7 +128,7 @@ func aesEncryptBase64(plain, key, iv []byte) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	padded := pkcs7Pad(plain, aes.BlockSize)
+	padded := pkcs7Pad(plain)
 	out := make([]byte, len(padded))
 	cipher.NewCBCEncrypter(block, iv).CryptBlocks(out, padded)
 	return base64.StdEncoding.EncodeToString(out), nil
