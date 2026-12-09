@@ -33,7 +33,7 @@ type config struct {
 
 // loadDotEnv reads KEY=VALUE pairs from path without overriding existing env vars.
 func loadDotEnv(path string) error {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- loads local .env config file
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil

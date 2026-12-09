@@ -5,7 +5,7 @@ import (
 	"context"
 	"crypto/aes"
 	"crypto/cipher"
-	"crypto/md5"
+	"crypto/md5" // #nosec G501 -- TP-Link Deco BE-series LuCI protocol requires MD5("admin"+password)
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
@@ -221,7 +221,7 @@ func (c *DecoClient) postPlainJSON(ctx context.Context, path string, payload any
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Referer", c.baseURL+"/webpages/index.html")
 
-	resp, err := c.http.Do(req)
+	resp, err := c.http.Do(req) // #nosec G704 -- baseURL is operator-configured via DECO_HOST
 	if err != nil {
 		return nil, 0, err
 	}
@@ -299,7 +299,7 @@ func (c *DecoClient) fetchAuth(ctx context.Context) error {
 }
 
 func (c *DecoClient) signature(dataLen int, isLogin bool) (string, error) {
-	sum := md5.Sum([]byte("admin" + c.password))
+	sum := md5.Sum([]byte("admin" + c.password)) // #nosec G401 -- required by TP-Link Deco LuCI signature protocol
 	h := hex.EncodeToString(sum[:])
 	var plain string
 	if isLogin {
@@ -334,7 +334,7 @@ func (c *DecoClient) postEncrypted(ctx context.Context, path string, payload any
 	req.Header.Set("Referer", c.baseURL+"/webpages/index.html")
 	req.Header.Set("X-Requested-With", "XMLHttpRequest")
 
-	resp, err := c.http.Do(req)
+	resp, err := c.http.Do(req) // #nosec G704 -- baseURL is operator-configured via DECO_HOST
 	if err != nil {
 		return nil, 0, err
 	}
