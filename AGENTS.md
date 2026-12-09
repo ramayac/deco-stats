@@ -30,6 +30,13 @@ Keep this repository simple:
 - `POLL_INTERVAL_MINUTES` (optional, default `5`) — Background polling interval in minutes (positive integer only, for example `5` or `10`).
 - `CACHE_TTL_MINUTES` (optional, default `4`) — Cache duration in minutes (positive integer only, always enabled).
 
+## Homepage `services.yaml` Notes
+
+- Use `http://deco-stats:8080/stats` when `deco-stats` and Homepage share a Docker network, or `http://<NAS_IP>:8080/stats` across hosts.
+- Homepage `customapi` widgets display up to 4 mapped fields.
+- `refreshInterval` is in milliseconds (for example `60000` for 1 minute) and only reads from the local cache; router queries are bounded by `CACHE_TTL_MINUTES` and `POLL_INTERVAL_MINUTES`.
+- For a 10-minute cadence, set `POLL_INTERVAL_MINUTES=10` and `CACHE_TTL_MINUTES=9`.
+
 ## Commands
 
 - Run tests: `go test -v ./...`
