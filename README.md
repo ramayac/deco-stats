@@ -50,23 +50,39 @@ services:
         icon: tp-link.png
         href: http://192.168.1.124
         description: TP-Link Deco Mesh
-        widget:
-          type: customapi
-          url: http://deco-stats:8080/stats
-          refreshInterval: 60000
-          mappings:
-            - field: clients_online
-              label: Clients
-              format: number
-            - field: cpu_percent
-              label: CPU
-              format: percent
-            - field: mem_percent
-              label: RAM
-              format: percent
-            - field: nodes_online
-              label: Nodes
-              format: number
+        widgets:
+          - type: customapi
+            url: http://deco-stats:8080/stats
+            refreshInterval: 60000
+            mappings:
+              - field: clients_online
+                label: Clients
+                format: number
+              - field: cpu_percent
+                label: CPU
+                format: percent
+              - field: mem_percent
+                label: RAM
+                format: percent
+              - field: nodes_online
+                label: Nodes
+                format: number
+          - type: customapi
+            url: http://deco-stats:8080/stats
+            refreshInterval: 60000
+            mappings:
+              - field: download_kbps
+                label: Down (KB/s)
+                format: number
+              - field: upload_kbps
+                label: Up (KB/s)
+                format: number
+              - field: clients_wired
+                label: Wired
+                format: number
+              - field: clients_wireless
+                label: Wi-Fi
+                format: number
 ```
 
 ## Endpoints
