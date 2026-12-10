@@ -11,7 +11,7 @@ Keep this repository simple:
 
 ## Architecture
 
-- `deco.go` — TP-Link Deco BE-series local LuCI client (`form=keys`, `form=auth`, `form=login`, `performance`, `client_list`, `device_list`).
+- `deco.go` — TP-Link Deco BE-series local LuCI client (`form=keys`, `form=auth`, `form=login`, `performance`, `client_list`, `device_list`, best-effort `wan_ipv4`, and shutdown `logout`).
 - `main.go` — `.env` loader, 12-factor config, mutex-protected TTL cache, and `GET /stats` + `GET /healthz` HTTP server.
 - `deco_test.go` — `httptest` unit tests for crypto, login protocol, stats parsing, caching, and `.env` loading.
 

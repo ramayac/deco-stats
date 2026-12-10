@@ -43,17 +43,18 @@ func TestAESRoundTrip(t *testing.T) {
 func TestParseStats(t *testing.T) {
 	perf := []byte(`{"result":{"cpu_usage":0.03,"mem_usage":0.53},"error_code":0}`)
 	clients := []byte(`{"result":{"client_list":[
-		{"online":true,"wire_type":"wired"},
-		{"online":true,"wire_type":"wireless"},
-		{"online":false,"wire_type":"wireless"}
+		{"online":true,"wire_type":"wired","down_speed":1200,"up_speed":350},
+		{"online":true,"wire_type":"wireless","down_speed":"800","up_speed":"150"},
+		{"online":false,"wire_type":"wireless","down_speed":999,"up_speed":999}
 	]},"error_code":0}`)
 	devices := []byte(`{"result":{"device_list":[
 		{"inet_status":"online","group_status":"connected"},
 		{"inet_status":"offline","group_status":"disconnected"}
 	]},"error_code":0}`)
+	wan := []byte(`{"result":{"wan":{"ip_info":{"ip":"203.0.113.10"}}},"error_code":0}`)
 
 	now := time.Date(2026, 12, 8, 21, 0, 0, 0, time.UTC)
-	s, err := parseStats(perf, clients, devices, now)
+	s, err := parseStats(perf, clients, devices, wan, now)
 	if err != nil {
 		t.Fatalf("parseStats: %v", err)
 	}
@@ -63,8 +64,23 @@ func TestParseStats(t *testing.T) {
 	if s.ClientsOnline != 2 || s.ClientsTotal != 3 || s.ClientsWired != 1 || s.ClientsWireless != 1 {
 		t.Fatalf("unexpected client counts: %+v", s)
 	}
+	if s.DownloadKbps != 2000 || s.UploadKbps != 500 {
+		t.Fatalf("unexpected throughput: down=%d up=%d", s.DownloadKbps, s.UploadKbps)
+	}
 	if s.NodesOnline != 1 || s.NodesTotal != 2 {
 		t.Fatalf("unexpected node counts: %+v", s)
+	}
+	if s.WANIP != "203.0.113.10" {
+		t.Fatalf("unexpected wan_ip: %q", s.WANIP)
+	}
+
+	// Best-effort WAN IP fallback (e.g. Access Point mode).
+	sNoWAN, err := parseStats(perf, clients, devices, nil, now)
+	if err != nil {
+		t.Fatalf("parseStats without wan: %v", err)
+	}
+	if sNoWAN.WANIP != "" {
+		t.Fatalf("expected empty wan_ip, got %q", sNoWAN.WANIP)
 	}
 }
 
@@ -79,6 +95,7 @@ func TestDecoClientLoginAndStatsMock(t *testing.T) {
 	}
 
 	var sessionAESKey, sessionAESIV []byte
+	var logoutCalls atomic.Int32
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		form := r.URL.Query().Get("form")
@@ -140,10 +157,17 @@ func TestDecoClientLoginAndStatsMock(t *testing.T) {
 			encResp, _ := aesEncryptBase64([]byte(`{"result":{"cpu_usage":0.12,"mem_usage":0.44},"error_code":0}`), sessionAESKey, sessionAESIV)
 			_ = json.NewEncoder(w).Encode(map[string]string{"data": encResp})
 		case "client_list":
-			encResp, _ := aesEncryptBase64([]byte(`{"result":{"client_list":[{"online":true,"wire_type":"wired"}]},"error_code":0}`), sessionAESKey, sessionAESIV)
+			encResp, _ := aesEncryptBase64([]byte(`{"result":{"client_list":[{"online":true,"wire_type":"wired","down_speed":420,"up_speed":80}]},"error_code":0}`), sessionAESKey, sessionAESIV)
 			_ = json.NewEncoder(w).Encode(map[string]string{"data": encResp})
 		case "device_list":
 			encResp, _ := aesEncryptBase64([]byte(`{"result":{"device_list":[{"inet_status":"online","group_status":"connected"}]},"error_code":0}`), sessionAESKey, sessionAESIV)
+			_ = json.NewEncoder(w).Encode(map[string]string{"data": encResp})
+		case "wan_ipv4":
+			encResp, _ := aesEncryptBase64([]byte(`{"result":{"wan":{"ip_info":{"ip":"198.51.100.7"}}},"error_code":0}`), sessionAESKey, sessionAESIV)
+			_ = json.NewEncoder(w).Encode(map[string]string{"data": encResp})
+		case "logout":
+			logoutCalls.Add(1)
+			encResp, _ := aesEncryptBase64([]byte(`{"error_code":0}`), sessionAESKey, sessionAESIV)
 			_ = json.NewEncoder(w).Encode(map[string]string{"data": encResp})
 		default:
 			http.Error(w, "unknown form", http.StatusNotFound)
@@ -161,6 +185,15 @@ func TestDecoClientLoginAndStatsMock(t *testing.T) {
 	}
 	if stats.CPUPercent != 12 || stats.MemPercent != 44 || stats.ClientsOnline != 1 || stats.NodesOnline != 1 {
 		t.Fatalf("unexpected stats: %+v", stats)
+	}
+	if stats.DownloadKbps != 420 || stats.UploadKbps != 80 || stats.WANIP != "198.51.100.7" {
+		t.Fatalf("unexpected speed/wan stats: %+v", stats)
+	}
+
+	client.Logout(context.Background())
+	client.Logout(context.Background()) // second call should be a no-op
+	if got := logoutCalls.Load(); got != 1 {
+		t.Fatalf("expected 1 logout call, got %d", got)
 	}
 }
 

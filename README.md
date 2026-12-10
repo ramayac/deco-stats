@@ -78,10 +78,13 @@ services:
     "clients_total": 12,
     "clients_wired": 2,
     "clients_wireless": 10,
+    "download_kbps": 1420,
+    "upload_kbps": 210,
     "cpu_percent": 3,
     "mem_percent": 53,
     "nodes_online": 2,
     "nodes_total": 2,
+    "wan_ip": "203.0.113.10",
     "updated_at": "2026-12-08T21:22:00Z"
   }
   ```

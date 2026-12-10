@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -34,11 +35,42 @@ type Stats struct {
 	ClientsTotal    int    `json:"clients_total"`
 	ClientsWired    int    `json:"clients_wired"`
 	ClientsWireless int    `json:"clients_wireless"`
+	DownloadKbps    int    `json:"download_kbps"`
+	UploadKbps      int    `json:"upload_kbps"`
 	CPUPercent      int    `json:"cpu_percent"`
 	MemPercent      int    `json:"mem_percent"`
 	NodesOnline     int    `json:"nodes_online"`
 	NodesTotal      int    `json:"nodes_total"`
+	WANIP           string `json:"wan_ip,omitempty"`
 	UpdatedAt       string `json:"updated_at"`
+}
+
+// flexInt unmarshals JSON numbers or numeric strings (some Deco firmwares quote speeds).
+type flexInt int
+
+func (f *flexInt) UnmarshalJSON(b []byte) error {
+	s := strings.TrimSpace(string(b))
+	if s == "" || s == "null" || s == `""` {
+		*f = 0
+		return nil
+	}
+	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
+		s = strings.TrimSpace(s[1 : len(s)-1])
+		if s == "" {
+			*f = 0
+			return nil
+		}
+	}
+	if n, err := strconv.Atoi(s); err == nil {
+		*f = flexInt(n)
+		return nil
+	}
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return err
+	}
+	*f = flexInt(math.Round(v))
+	return nil
 }
 
 // DecoClient talks to the local LuCI HTTP API on TP-Link Deco BE-series routers.
@@ -480,10 +512,50 @@ func (c *DecoClient) fetchStatsLocked(ctx context.Context) (Stats, error) {
 		return Stats{}, err
 	}
 
-	return parseStats(perfRaw, clientsRaw, devicesRaw, time.Now().UTC())
+	// Best-effort WAN IP query (may be absent or unsupported in Access Point mode).
+	var wanRaw []byte
+	if err := sleep(); err == nil {
+		if raw, wanErr := c.callLocked(ctx, "/admin/network?form=wan_ipv4", map[string]string{"operation": "read"}); wanErr == nil {
+			wanRaw = raw
+		}
+	}
+
+	return parseStats(perfRaw, clientsRaw, devicesRaw, wanRaw, time.Now().UTC())
 }
 
-func parseStats(perfRaw, clientsRaw, devicesRaw []byte, now time.Time) (Stats, error) {
+// Logout releases the active LuCI session on the router. Best-effort; safe to call when logged out.
+func (c *DecoClient) Logout(ctx context.Context) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.stok == "" {
+		return
+	}
+	_, _ = c.callLocked(ctx, "/admin/system?form=logout", map[string]string{"operation": "write"})
+	c.stok = ""
+	c.authTime = time.Time{}
+}
+
+func parseWANIP(wanRaw []byte) string {
+	if len(wanRaw) == 0 {
+		return ""
+	}
+	var wan struct {
+		Result struct {
+			WAN struct {
+				IPInfo struct {
+					IP string `json:"ip"`
+				} `json:"ip_info"`
+			} `json:"wan"`
+		} `json:"result"`
+		ErrorCode int `json:"error_code"`
+	}
+	if err := json.Unmarshal(wanRaw, &wan); err != nil || wan.ErrorCode != 0 {
+		return ""
+	}
+	return strings.TrimSpace(wan.Result.WAN.IPInfo.IP)
+}
+
+func parseStats(perfRaw, clientsRaw, devicesRaw, wanRaw []byte, now time.Time) (Stats, error) {
 	var perf struct {
 		Result struct {
 			CPUUsage float64 `json:"cpu_usage"`
@@ -501,8 +573,10 @@ func parseStats(perfRaw, clientsRaw, devicesRaw []byte, now time.Time) (Stats, e
 	var clients struct {
 		Result struct {
 			ClientList []struct {
-				Online   bool   `json:"online"`
-				WireType string `json:"wire_type"`
+				Online    bool    `json:"online"`
+				WireType  string  `json:"wire_type"`
+				DownSpeed flexInt `json:"down_speed"`
+				UpSpeed   flexInt `json:"up_speed"`
 			} `json:"client_list"`
 		} `json:"result"`
 		ErrorCode int `json:"error_code"`
@@ -535,11 +609,14 @@ func parseStats(perfRaw, clientsRaw, devicesRaw []byte, now time.Time) (Stats, e
 		CPUPercent:   int(math.Round(perf.Result.CPUUsage * 100)),
 		MemPercent:   int(math.Round(perf.Result.MemUsage * 100)),
 		NodesTotal:   len(devices.Result.DeviceList),
+		WANIP:        parseWANIP(wanRaw),
 		UpdatedAt:    now.Format(time.RFC3339),
 	}
 	for _, cl := range clients.Result.ClientList {
 		if cl.Online {
 			s.ClientsOnline++
+			s.DownloadKbps += int(cl.DownSpeed)
+			s.UploadKbps += int(cl.UpSpeed)
 			if cl.WireType == "wired" {
 				s.ClientsWired++
 			} else {
